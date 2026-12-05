@@ -1,0 +1,6 @@
+{
+  "name": "ArcScript",
+  "description": "Retention-engineered YouTube scriptwriter studio built on the hook, beat-sheet body, pattern-interrupt, and payoff architecture.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

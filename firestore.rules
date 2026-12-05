@@ -1,0 +1,245 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ScriptProject
+    function isValidFormat(fmt) {
+      return fmt in ['education_tutorial', 'story_documentary', 'opinion_commentary'];
+    }
+
+    function isValidScriptProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'topic', 'singlePayoff', 'resolvedFormat',
+          'targetLengthMinutes', 'latestVersionNumber', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'topic', 'singlePayoff', 'resolvedFormat',
+          'targetLengthMinutes', 'latestVersionNumber', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.topic is string
+        && data.topic.size() >= 1
+        && data.topic.size() <= 2000
+        && data.singlePayoff is string
+        && data.singlePayoff.size() >= 1
+        && data.singlePayoff.size() <= 1000
+        && data.resolvedFormat is string
+        && isValidFormat(data.resolvedFormat)
+        && (data.targetLengthMinutes is int || data.targetLengthMinutes is float)
+        && data.targetLengthMinutes >= 1
+        && data.targetLengthMinutes <= 60
+        && data.latestVersionNumber is int
+        && data.latestVersionNumber >= 1
+        && data.latestVersionNumber <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ScriptVersion
+    function isValidVersionInputs(inputs) {
+      return inputs is map
+        && inputs.keys().hasAll([
+          'topic', 'singlePayoff', 'requestedFormat', 'resolvedFormat',
+          'requestedHookFormula', 'resolvedHookFormula',
+          'targetLengthMinutes', 'speakingPaceWpm', 'thumbnailPromise', 'keyPoints'
+        ])
+        && inputs.keys().hasOnly([
+          'topic', 'singlePayoff', 'requestedFormat', 'resolvedFormat',
+          'requestedHookFormula', 'resolvedHookFormula',
+          'targetLengthMinutes', 'speakingPaceWpm', 'thumbnailPromise', 'keyPoints', 'language'
+        ])
+        && (!('language' in inputs) || (inputs.language is string && inputs.language in ['en', 'ne']))
+        && inputs.topic is string && inputs.topic.size() >= 1 && inputs.topic.size() <= 2000
+        && inputs.singlePayoff is string && inputs.singlePayoff.size() >= 1 && inputs.singlePayoff.size() <= 1000
+        && inputs.requestedFormat is string && inputs.requestedFormat.size() <= 40
+        && inputs.resolvedFormat is string && isValidFormat(inputs.resolvedFormat)
+        && inputs.requestedHookFormula is string && inputs.requestedHookFormula.size() <= 40
+        && inputs.resolvedHookFormula is string && inputs.resolvedHookFormula.size() <= 40
+        && (inputs.targetLengthMinutes is int || inputs.targetLengthMinutes is float)
+        && inputs.targetLengthMinutes >= 1 && inputs.targetLengthMinutes <= 60
+        && inputs.speakingPaceWpm is int && inputs.speakingPaceWpm >= 80 && inputs.speakingPaceWpm <= 240
+        && inputs.thumbnailPromise is string && inputs.thumbnailPromise.size() <= 500
+        && inputs.keyPoints is string && inputs.keyPoints.size() <= 3000;
+    }
+
+    function isValidHookMap(hook) {
+      return hook is map
+        && hook.keys().hasAll([
+          'formula', 'timestamp', 'wordBudget', 'openingLine',
+          'payoffTease', 'visualCue', 'spokenText'
+        ])
+        && hook.keys().hasOnly([
+          'formula', 'timestamp', 'wordBudget', 'openingLine',
+          'payoffTease', 'visualCue', 'spokenText'
+        ])
+        && hook.formula is string && hook.formula.size() >= 1 && hook.formula.size() <= 60
+        && hook.timestamp is string && hook.timestamp.size() >= 1 && hook.timestamp.size() <= 40
+        && hook.wordBudget is int && hook.wordBudget >= 1 && hook.wordBudget <= 500
+        && hook.openingLine is string && hook.openingLine.size() >= 1 && hook.openingLine.size() <= 1000
+        && hook.payoffTease is string && hook.payoffTease.size() >= 1 && hook.payoffTease.size() <= 1000
+        && hook.visualCue is string && hook.visualCue.size() >= 1 && hook.visualCue.size() <= 1000
+        && hook.spokenText is string && hook.spokenText.size() >= 1 && hook.spokenText.size() <= 3000;
+    }
+
+    function isValidPayoffMap(payoff) {
+      return payoff is map
+        && payoff.keys().hasAll([
+          'timestamp', 'wordBudget', 'takeawayRecap', 'bonusInsight', 'specificCta', 'spokenText'
+        ])
+        && payoff.keys().hasOnly([
+          'timestamp', 'wordBudget', 'takeawayRecap', 'bonusInsight', 'specificCta', 'spokenText'
+        ])
+        && payoff.timestamp is string && payoff.timestamp.size() >= 1 && payoff.timestamp.size() <= 40
+        && payoff.wordBudget is int && payoff.wordBudget >= 1 && payoff.wordBudget <= 1000
+        && payoff.takeawayRecap is list
+        && payoff.takeawayRecap.size() >= 1 && payoff.takeawayRecap.size() <= 10
+        && payoff.takeawayRecap[0] is string && payoff.takeawayRecap[0].size() <= 600
+        && payoff.bonusInsight is string && payoff.bonusInsight.size() >= 1 && payoff.bonusInsight.size() <= 1500
+        && payoff.specificCta is string && payoff.specificCta.size() >= 1 && payoff.specificCta.size() <= 1000
+        && payoff.spokenText is string && payoff.spokenText.size() >= 1 && payoff.spokenText.size() <= 5000;
+    }
+
+    function isValidScriptVersion(data, userId, scriptId) {
+      return data.keys().hasAll([
+          'ownerId', 'scriptId', 'versionNumber', 'versionLabel',
+          'workingTitle', 'thumbnailPromise', 'inputs', 'hook', 'beats', 'payoff',
+          'fullScriptMarkdown', 'beatSheetMarkdown', 'totalWordCount', 'estimatedMinutes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'scriptId', 'versionNumber', 'versionLabel',
+          'workingTitle', 'thumbnailPromise', 'inputs', 'hook', 'beats', 'payoff',
+          'fullScriptMarkdown', 'beatSheetMarkdown', 'totalWordCount', 'estimatedMinutes', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.scriptId is string && data.scriptId == scriptId && isValidId(data.scriptId)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000
+        && data.versionLabel is string && data.versionLabel.size() >= 1 && data.versionLabel.size() <= 120
+        && data.workingTitle is string && data.workingTitle.size() >= 1 && data.workingTitle.size() <= 200
+        && data.thumbnailPromise is string && data.thumbnailPromise.size() <= 500
+        && isValidVersionInputs(data.inputs)
+        && isValidHookMap(data.hook)
+        && data.beats is list && data.beats.size() >= 1 && data.beats.size() <= 8 && data.beats[0] is map
+        && isValidPayoffMap(data.payoff)
+        && data.fullScriptMarkdown is string && data.fullScriptMarkdown.size() >= 1 && data.fullScriptMarkdown.size() <= 60000
+        && data.beatSheetMarkdown is string && data.beatSheetMarkdown.size() >= 1 && data.beatSheetMarkdown.size() <= 30000
+        && data.totalWordCount is int && data.totalWordCount >= 1 && data.totalWordCount <= 30000
+        && (data.estimatedMinutes is int || data.estimatedMinutes is float)
+        && data.estimatedMinutes > 0 && data.estimatedMinutes <= 120
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+
+      // Collection: /users/{userId}/scripts/{scriptId}
+      match /scripts/{scriptId} {
+        allow get: if isValidId(userId) && isValidId(scriptId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(scriptId)
+          && isOwner(userId)
+          && isValidScriptProject(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+        allow update: if isValidId(userId)
+          && isValidId(scriptId)
+          && isOwner(userId)
+          && isValidScriptProject(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().latestVersionNumber >= existing().latestVersionNumber
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'topic', 'singlePayoff', 'resolvedFormat',
+              'targetLengthMinutes', 'latestVersionNumber', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(scriptId) && isOwner(userId);
+
+        // Collection: /users/{userId}/scripts/{scriptId}/versions/{versionId}
+        match /versions/{versionId} {
+          allow get: if isValidId(userId) && isValidId(scriptId) && isValidId(versionId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId)
+            && isValidId(scriptId)
+            && isValidId(versionId)
+            && isOwner(userId)
+            && isValidScriptVersion(incoming(), userId, scriptId)
+            && incoming().createdAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(userId)/scripts/$(scriptId)).data.ownerId == request.auth.uid;
+          allow update: if false;
+          allow delete: if isValidId(userId) && isValidId(scriptId) && isValidId(versionId) && isOwner(userId);
+        }
+      }
+    }
+  }
+}

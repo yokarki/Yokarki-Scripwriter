@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated creator workspace profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the creator."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Creator display name."
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ScriptProject": {
+      "title": "ScriptProject",
+      "description": "A YouTube video script workspace containing metadata and pointer to latest version.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Working title of the YouTube video."
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Core topic or premise."
+        },
+        "singlePayoff": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "One-sentence viewer payoff."
+        },
+        "resolvedFormat": {
+          "type": "string",
+          "enum": ["education_tutorial", "story_documentary", "opinion_commentary"],
+          "description": "Selected or AI-chosen format."
+        },
+        "targetLengthMinutes": {
+          "type": "number",
+          "description": "Target runtime in minutes."
+        },
+        "latestVersionNumber": {
+          "type": "integer",
+          "description": "Latest saved version counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "topic",
+        "singlePayoff",
+        "resolvedFormat",
+        "targetLengthMinutes",
+        "latestVersionNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScriptVersion": {
+      "title": "ScriptVersion",
+      "description": "An immutable saved snapshot of a generated or edited YouTube script version.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scriptId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "versionNumber": {
+          "type": "integer"
+        },
+        "versionLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "workingTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "thumbnailPromise": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "hook": {
+          "type": "object"
+        },
+        "beats": {
+          "type": "array"
+        },
+        "payoff": {
+          "type": "object"
+        },
+        "fullScriptMarkdown": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60000
+        },
+        "beatSheetMarkdown": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30000
+        },
+        "totalWordCount": {
+          "type": "integer"
+        },
+        "estimatedMinutes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "scriptId",
+        "versionNumber",
+        "versionLabel",
+        "workingTitle",
+        "thumbnailPromise",
+        "inputs",
+        "hook",
+        "beats",
+        "payoff",
+        "fullScriptMarkdown",
+        "beatSheetMarkdown",
+        "totalWordCount",
+        "estimatedMinutes",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Creator profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/scripts/{scriptId}": {
+      "schema": { "$ref": "#/entities/ScriptProject" },
+      "description": "Saved YouTube script projects owned by the creator."
+    },
+    "/users/{userId}/scripts/{scriptId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/ScriptVersion" },
+      "description": "Saved immutable script versions generated or edited by the creator."
+    }
+  }
+}
