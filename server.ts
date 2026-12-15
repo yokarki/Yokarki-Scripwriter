@@ -16,7 +16,7 @@ import {
   buildFullScriptMarkdown,
   countSpokenWords,
 } from './src/utils/scriptMetrics.ts';
-import {
+import type {
   GeneratedScriptPayload,
   HookFormulaOption,
   ScriptBeat,
@@ -49,6 +49,74 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
       },
     },
   });
+}
+
+function extractApiError(error: unknown, fallback: string): { status: number; message: string } {
+  const raw = error instanceof Error ? error.message : String(error || fallback);
+  let status = 500;
+  let message = raw || fallback;
+
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: { code?: number; message?: string; status?: string } };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') status = parsed.error.code;
+        if (typeof parsed.error.message === 'string') message = parsed.error.message;
+      }
+    } catch {
+      // keep raw
+    }
+  } else {
+    if (raw.includes('took too long') || raw.includes('ETIMEDOUT')) status = 504;
+    else if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED')) status = 429;
+    else if (raw.includes('503') || raw.includes('UNAVAILABLE')) status = 503;
+    else if (raw.includes('403') || raw.includes('PERMISSION_DENIED')) status = 403;
+    else if (raw.includes('400') || raw.includes('INVALID_ARGUMENT')) status = 400;
+  }
+
+  return { status, message };
+}
+
+function isTransientError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    msg.includes('503') ||
+    msg.includes('429') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('high demand') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT')
+  );
+}
+
+async function withTransientRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries = 1,
+  timeoutMs = 90000
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('The AI service took too long to respond. Please try again.')),
+            timeoutMs
+          )
+        ),
+      ]);
+    } catch (err) {
+      lastError = err;
+      if (attempt === maxRetries || !isTransientError(err)) {
+        throw err;
+      }
+      const delayMs = 1000 * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
 }
 
 function finalizePayload(
@@ -227,8 +295,8 @@ async function createServer() {
       return res.json({ transcript });
     } catch (error) {
       console.error('Audio transcription error:', error);
-      const message = error instanceof Error ? error.message : 'Failed to transcribe audio.';
-      return res.status(500).json({ error: message });
+      const { status, message } = extractApiError(error, 'Failed to transcribe audio.');
+      return res.status(status).json({ error: message });
     }
   });
 
@@ -272,18 +340,20 @@ async function createServer() {
         keyPoints: typeof keyPoints === 'string' ? keyPoints.trim() : '',
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction: YOUTUBE_SCRIPT_WRITER_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: SCRIPT_RESPONSE_SCHEMA,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.HIGH,
+      const response = await withTransientRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            systemInstruction: YOUTUBE_SCRIPT_WRITER_SYSTEM_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: SCRIPT_RESPONSE_SCHEMA,
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+            },
           },
-        },
-      });
+        })
+      );
 
       const rawText = response.text;
       if (!rawText) {
@@ -303,8 +373,8 @@ async function createServer() {
       return res.json(payload);
     } catch (error) {
       console.error('Script generation error:', error);
-      const message = error instanceof Error ? error.message : 'Failed to generate script.';
-      return res.status(500).json({ error: message });
+      const { status, message } = extractApiError(error, 'Failed to generate script.');
+      return res.status(status).json({ error: message });
     }
   });
 
@@ -348,18 +418,20 @@ TARGET SPECS:
 CURRENT SCRIPT JSON:
 ${JSON.stringify(currentScript)}`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: refinePrompt,
-        config: {
-          systemInstruction: YOUTUBE_SCRIPT_WRITER_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: SCRIPT_RESPONSE_SCHEMA,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.HIGH,
+      const response = await withTransientRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: refinePrompt,
+          config: {
+            systemInstruction: YOUTUBE_SCRIPT_WRITER_SYSTEM_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: SCRIPT_RESPONSE_SCHEMA,
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+            },
           },
-        },
-      });
+        })
+      );
 
       const rawText = response.text;
       if (!rawText) {
@@ -379,8 +451,8 @@ ${JSON.stringify(currentScript)}`;
       return res.json(payload);
     } catch (error) {
       console.error('Script tighten error:', error);
-      const message = error instanceof Error ? error.message : 'Failed to tighten script.';
-      return res.status(500).json({ error: message });
+      const { status, message } = extractApiError(error, 'Failed to tighten script.');
+      return res.status(status).json({ error: message });
     }
   });
 
@@ -394,7 +466,7 @@ ${JSON.stringify(currentScript)}`;
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('/{*splat}', (_req, res) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

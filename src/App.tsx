@@ -164,6 +164,19 @@ function StudioApp() {
     setSection('studio');
   };
 
+  const extractReadableError = (raw: unknown, fallback: string): string => {
+    if (typeof raw !== 'string' || !raw.trim()) return fallback;
+    if (raw.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw) as { error?: { message?: string } };
+        if (parsed?.error?.message) return parsed.error.message;
+      } catch {
+        // ignore
+      }
+    }
+    return raw;
+  };
+
   const handleGenerate = async () => {
     setIsGenerating(true);
     setErrorMessage(null);
@@ -173,12 +186,18 @@ function StudioApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(inputs),
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(data?.error || 'Script generation failed.');
+        throw new Error(extractReadableError(data?.error, `Script generation failed (${res.status}).`));
       }
 
-      const payload = data as GeneratedScriptPayload;
+      const payload = data as unknown as GeneratedScriptPayload;
       const nextVerNum =
         activeProject && (!user || activeProject.storageSource === 'cloud')
           ? activeProject.latestVersionNumber + 1
@@ -235,12 +254,18 @@ function StudioApp() {
           instruction,
         }),
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(data?.error || 'Failed to tighten draft.');
+        throw new Error(extractReadableError(data?.error, `Failed to tighten draft (${res.status}).`));
       }
 
-      const payload = data as GeneratedScriptPayload;
+      const payload = data as unknown as GeneratedScriptPayload;
       const nextVerNum = activeProject ? activeProject.latestVersionNumber + 1 : 1;
       const versionLabel = instruction.trim()
         ? `v${nextVerNum} · Tightened: ${instruction.trim().slice(0, 48)}`

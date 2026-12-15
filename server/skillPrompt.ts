@@ -1,5 +1,5 @@
 import { Type } from '@google/genai';
-import {
+import type {
   HookFormulaOption,
   ResolvedHookFormula,
   ResolvedScriptFormat,

@@ -1,4 +1,4 @@
-import {
+import type {
   GeneratedScriptPayload,
   ScriptBeat,
   ScriptHook,
@@ -7,7 +7,7 @@ import {
   ScriptPayoff,
   ScriptVersionRecord,
   SkillAuditCheck,
-} from '../types/script';
+} from '../types/script.ts';
 
 /**
  * Counts spoken words by stripping inline production bracket cues

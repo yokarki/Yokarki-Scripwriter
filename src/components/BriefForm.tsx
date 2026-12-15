@@ -116,10 +116,16 @@ export const BriefForm: React.FC<BriefFormProps> = ({
           languageHint: latestInputsRef.current.language,
         }),
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      let data: { error?: unknown; transcript?: unknown } = {};
+      try {
+        data = rawBody ? (JSON.parse(rawBody) as { error?: unknown; transcript?: unknown }) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        let msg = data?.error || 'Could not transcribe voice recording.';
-        if (typeof msg === 'string' && msg.trim().startsWith('{')) {
+        let msg = typeof data?.error === 'string' ? data.error : `Could not transcribe voice recording (${res.status}).`;
+        if (msg.trim().startsWith('{')) {
           try {
             const parsed = JSON.parse(msg);
             msg = parsed?.error?.message || msg;
